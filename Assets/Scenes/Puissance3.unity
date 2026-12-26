@@ -254,6 +254,7 @@ GameObject:
   m_Component:
   - component: {fileID: 665727550}
   - component: {fileID: 665727549}
+  - component: {fileID: 665727551}
   m_Layer: 0
   m_Name: Puissance3_Manager
   m_TagString: Untagged
@@ -275,6 +276,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Projet.Puissance3.Puissance3ARController
   boardView: {fileID: 1451311321}
   marsBoxTransform: {fileID: 2096853034}
+  audioManager: {fileID: 665727551}
   boardObserver: {fileID: 0}
   marsBoxObserver: {fileID: 0}
   requireVuforiaTracking: 1
@@ -287,6 +289,7 @@ MonoBehaviour:
   botThinkDelay: 0.7
   mainMenuSceneName: 
   showDebugGUI: 1
+  previewBuildUIInEditor: 0
 --- !u!4 &665727550
 Transform:
   m_ObjectHideFlags: 0
@@ -302,58 +305,29 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!1 &1451311320
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 1451311322}
-  - component: {fileID: 1451311321}
-  m_Layer: 0
-  m_Name: Puissance3_Board
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!114 &1451311321
+--- !u!114 &665727551
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1451311320}
+  m_GameObject: {fileID: 665727548}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 64af0dbd3f40ead44a61f3f948b3ff97, type: 3}
+  m_Script: {fileID: 11500000, guid: 3d56bafa1922b874884cc3ddb7442694, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Projet.Puissance3.Puissance3BoardView
-  cellSize: 0.025
-  boardThickness: 0.01
-  baseHeightOffset: 0.004
-  boardColor: {r: 0.12, g: 0.28, b: 0.65, a: 1}
-  player1Color: {r: 0.9, g: 0.18, b: 0.18, a: 1}
-  player2Color: {r: 0.98, g: 0.8, b: 0.12, a: 1}
-  dropSpeed: 0.35
---- !u!4 &1451311322
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1451311320}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 538993526}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!43 &1663473404
+  m_EditorClassIdentifier: Assembly-CSharp::Projet.Puissance3.Puissance3AudioManager
+  masterVolume: 0.85
+  isMuted: 0
+  hoverClip: {fileID: 0}
+  dropClip: {fileID: 0}
+  landClip: {fileID: 0}
+  errorClip: {fileID: 0}
+  turnChangeClip: {fileID: 0}
+  victoryClip: {fileID: 0}
+  drawClip: {fileID: 0}
+  uiClickClip: {fileID: 0}
+--- !u!43 &846301380
 Mesh:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -531,6 +505,57 @@ Mesh:
       - serializedVersion: 1
         m_IndexStart: 0
         m_IndexCount: 0
+--- !u!1 &1451311320
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1451311322}
+  - component: {fileID: 1451311321}
+  m_Layer: 0
+  m_Name: Puissance3_Board
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1451311321
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1451311320}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 64af0dbd3f40ead44a61f3f948b3ff97, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Projet.Puissance3.Puissance3BoardView
+  cellSize: 0.025
+  boardThickness: 0.01
+  baseHeightOffset: 0.004
+  boardColor: {r: 0.12, g: 0.28, b: 0.65, a: 1}
+  player1Color: {r: 0.9, g: 0.18, b: 0.18, a: 1}
+  player2Color: {r: 0.98, g: 0.8, b: 0.12, a: 1}
+  dropSpeed: 0.35
+--- !u!4 &1451311322
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1451311320}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 538993526}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1984532562
 GameObject:
   m_ObjectHideFlags: 0
@@ -941,7 +966,7 @@ MonoBehaviour:
   mTargetName: MarsBox
   mDatasetName: Vuforia/VuforiaMars_Images.xml
   mCastedBehaviour: {fileID: 2096853037}
-  mBaseMesh: {fileID: 1663473404}
+  mBaseMesh: {fileID: 846301380}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
