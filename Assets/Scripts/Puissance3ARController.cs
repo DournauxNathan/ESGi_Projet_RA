@@ -62,6 +62,9 @@ namespace Projet.Puissance3
         public bool showDebugGUI = true;
         [Tooltip("Cocher dans l'Éditeur pour prévisualiser l'interface mobile du Build")]
         public bool previewBuildUIInEditor = false;
+        [Tooltip("Ajustement manuel de la taille du HUD mobile (1 = auto)")]
+        [Range(0.75f, 1.5f)]
+        public float mobileUIScaleMultiplier = 1.0f;
 
         private readonly Puissance3Game _game = new Puissance3Game();
         private IPuissance3Bot _bot = new RandomPuissance3Bot();
@@ -547,16 +550,32 @@ namespace Projet.Puissance3
         }
 
         // =====================================================================
-        // 2. INTERFACE BUILD (HUD stylisé façon jeu mobile, assorti au MainMenu)
+        // 2. INTERFACE BUILD (HUD stylisé façon jeu mobile, adaptatif haute DPI)
         // =====================================================================
         private void DrawBuildMobileHUD()
         {
             EnsureBuildHUDStyles();
 
+            // Mise à l'échelle automatique selon la largeur/hauteur (smartphones haute densité)
+            float scale = Mathf.Min(Screen.width / 420f, Screen.height / 540f) * mobileUIScaleMultiplier;
+            scale = Mathf.Max(0.85f, scale);
+
+            Matrix4x4 prevMatrix = GUI.matrix;
+            GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
+
+            // Zone utile (Safe Area convertie en coordonnées virtuelles pour éviter encoches/barres)
+            Rect sa = Screen.safeArea;
+            Rect safe = new Rect(
+                sa.x / scale,
+                (Screen.height - (sa.y + sa.height)) / scale,
+                sa.width / scale,
+                sa.height / scale
+            );
+
             // --- A. BANDEAU SUPÉRIEUR (État du tour + suivi AR) ---
-            float topWidth = Mathf.Min(420f, Screen.width - 24f);
+            float topWidth = Mathf.Min(400f, safe.width - 18f);
             float topHeight = _pourTimer > 0f ? 106f : 86f;
-            Rect topRect = new Rect((Screen.width - topWidth) * 0.5f, 14f, topWidth, topHeight);
+            Rect topRect = new Rect(safe.x + (safe.width - topWidth) * 0.5f, safe.y + 10f, topWidth, topHeight);
 
             GUIStyle bannerStyle = _bannerRedStyle;
             string turnText;
@@ -584,7 +603,7 @@ namespace Projet.Puissance3
 
             GUI.Box(topRect, GUIContent.none, bannerStyle);
 
-            Rect topInner = new Rect(topRect.x + 14f, topRect.y + 8f, topRect.width - 28f, topRect.height - 16f);
+            Rect topInner = new Rect(topRect.x + 12f, topRect.y + 8f, topRect.width - 24f, topRect.height - 16f);
             GUILayout.BeginArea(topInner);
 
             GUILayout.Label($"PUISSANCE 3  ·  {GameSessionConfig.GetModeLabel().ToUpper()}", _hudSubtitleStyle);
@@ -608,15 +627,15 @@ namespace Projet.Puissance3
             // --- B. POPUP CENTRALE DE FIN DE PARTIE (Victoire / Match nul) ---
             if (_game.IsGameOver)
             {
-                DrawBuildGameOverPopup();
+                DrawBuildGameOverPopup(safe);
             }
 
             // --- C. BARRE INFÉRIEURE (Actions rapides : Rejouer / Son / Menu) ---
-            float bottomWidth = Mathf.Min(380f, Screen.width - 24f);
+            float bottomWidth = Mathf.Min(400f, safe.width - 18f);
             float bottomHeight = 52f;
             Rect bottomRect = new Rect(
-                (Screen.width - bottomWidth) * 0.5f,
-                Screen.height - bottomHeight - 16f,
+                safe.x + (safe.width - bottomWidth) * 0.5f,
+                safe.y + safe.height - bottomHeight - 10f,
                 bottomWidth,
                 bottomHeight
             );
@@ -624,7 +643,7 @@ namespace Projet.Puissance3
             GUILayout.BeginArea(bottomRect);
             GUILayout.BeginHorizontal();
 
-            if (GUILayout.Button("↺  REJOUER", _btnGreenStyle, GUILayout.Height(44f)))
+            if (GUILayout.Button("↺  REJOUER", _btnGreenStyle, GUILayout.Height(48f)))
             {
                 audioManager?.PlayUIClick();
                 ResetGame();
@@ -635,7 +654,7 @@ namespace Projet.Puissance3
             if (audioManager != null)
             {
                 string soundLabel = audioManager.isMuted ? "🔇  MUET" : "🔊  SON";
-                if (GUILayout.Button(soundLabel, _btnSlateStyle, GUILayout.Height(44f), GUILayout.Width(105f)))
+                if (GUILayout.Button(soundLabel, _btnSlateStyle, GUILayout.Height(48f), GUILayout.Width(105f)))
                 {
                     audioManager.ToggleMute();
                     audioManager.PlayUIClick();
@@ -646,7 +665,7 @@ namespace Projet.Puissance3
 
             if (_mainMenu != null || !string.IsNullOrWhiteSpace(mainMenuSceneName))
             {
-                if (GUILayout.Button("◀  MENU", _btnSlateStyle, GUILayout.Height(44f), GUILayout.Width(105f)))
+                if (GUILayout.Button("◀  MENU", _btnSlateStyle, GUILayout.Height(48f), GUILayout.Width(105f)))
                 {
                     audioManager?.PlayUIClick();
                     ReturnToMainMenu();
@@ -655,6 +674,8 @@ namespace Projet.Puissance3
 
             GUILayout.EndHorizontal();
             GUILayout.EndArea();
+
+            GUI.matrix = prevMatrix;
         }
 
         private string GetBuildARHint()
@@ -686,11 +707,16 @@ namespace Projet.Puissance3
             return $"Colonne {_hoveredColumn + 1} visée · Inclinez la boîte pour verser !";
         }
 
-        private void DrawBuildGameOverPopup()
+        private void DrawBuildGameOverPopup(Rect safe)
         {
-            float w = Mathf.Min(390f, Screen.width - 36f);
-            float h = 205f;
-            Rect cardRect = new Rect((Screen.width - w) * 0.5f, (Screen.height - h) * 0.5f, w, h);
+            float w = Mathf.Min(380f, safe.width - 24f);
+            float h = Mathf.Min(210f, safe.height - 40f);
+            Rect cardRect = new Rect(
+                safe.x + (safe.width - w) * 0.5f,
+                safe.y + (safe.height - h) * 0.5f,
+                w,
+                h
+            );
 
             GUI.Box(cardRect, GUIContent.none, _hudPanelStyle);
 

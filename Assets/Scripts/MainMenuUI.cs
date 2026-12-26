@@ -31,6 +31,9 @@ namespace Projet.Common
 
         [Header("Affichage")]
         public bool showMenuOnStart = true;
+        [Tooltip("Ajustement manuel de la taille de l'interface mobile (1 = auto)")]
+        [Range(0.75f, 1.5f)]
+        public float uiScaleMultiplier = 1.0f;
 
         [Header("Audio du menu (optionnels : synthétisés si laissés vides)")]
         [Range(0f, 1f)]
@@ -238,43 +241,67 @@ namespace Projet.Common
 
             EnsureStyles();
 
-            // Fond dégradé plein écran (évite l'écran noir / "No cameras rendering" quand l'ARCamera est coupée)
+            // Fond dégradé plein écran (en pixels physiques)
             GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), _bgGradientTex, ScaleMode.StretchToFill);
+
+            // Mise à l'échelle automatique pour les écrans haute densité (smartphones)
+            float scale = Mathf.Min(Screen.width / 420f, Screen.height / 540f) * uiScaleMultiplier;
+            scale = Mathf.Max(0.85f, scale);
+
+            Matrix4x4 prevMatrix = GUI.matrix;
+            GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
+
+            // Zone utile (Safe Area convertie en coordonnées virtuelles)
+            Rect safe = GetVirtualSafeArea(scale);
 
             if (_showMarellePlaceholder)
             {
-                DrawMarellePlaceholder();
-                return;
+                DrawMarellePlaceholder(safe);
+            }
+            else
+            {
+                DrawMainMenu(safe);
             }
 
-            DrawMainMenu();
+            GUI.matrix = prevMatrix;
         }
 
-        private void DrawMainMenu()
+        private Rect GetVirtualSafeArea(float scale)
         {
-            float width = Mathf.Min(480f, Screen.width - 30f);
-            float height = _selectedMode == GameMode.PlayerVsBot ? 515f : 445f;
-            height = Mathf.Min(height, Screen.height - 24f);
+            Rect sa = Screen.safeArea;
+            // OnGUI a son origine Y en haut de l'écran, alors que Screen.safeArea a Y en bas
+            float top = (Screen.height - (sa.y + sa.height)) / scale;
+            float left = sa.x / scale;
+            float w = sa.width / scale;
+            float h = sa.height / scale;
+            return new Rect(left, top, w, h);
+        }
+
+        private void DrawMainMenu(Rect safe)
+        {
+            float width = Mathf.Min(400f, safe.width - 20f);
+            float height = _selectedMode == GameMode.PlayerVsBot ? 500f : 435f;
+            height = Mathf.Min(height, safe.height - 20f);
 
             Rect panelRect = new Rect(
-                (Screen.width - width) * 0.5f,
-                (Screen.height - height) * 0.5f,
+                safe.x + (safe.width - width) * 0.5f,
+                safe.y + (safe.height - height) * 0.5f,
                 width,
                 height
             );
 
             GUI.Box(panelRect, GUIContent.none, _panelStyle);
 
-            Rect inner = new Rect(panelRect.x + 22f, panelRect.y + 18f, panelRect.width - 44f, panelRect.height - 36f);
+            Rect inner = new Rect(panelRect.x + 18f, panelRect.y + 16f, panelRect.width - 36f, panelRect.height - 32f);
             GUILayout.BeginArea(inner);
 
             // --- EN-TÊTE STYLE JEU MOBILE ---
-            Rect titleRect = GUILayoutUtility.GetRect(inner.width, 44f);
+            Rect titleRect = GUILayoutUtility.GetRect(inner.width, 40f);
             GUI.Label(new Rect(titleRect.x, titleRect.y + 3f, titleRect.width, titleRect.height), "AR BOARD ARENA", _titleShadowStyle);
             GUI.Label(titleRect, "AR BOARD ARENA", _titleStyle);
 
             GUILayout.Label("★  JEUX DE PLATEAU EN RÉALITÉ AUGMENTÉE  ★", _subtitleStyle);
-            GUILayout.Space(16f);
+            GUILayout.Space(14f);
 
             // --- SECTION 1 : CHOIX DU JEU ---
             GUILayout.Label("CHOISIS TON JEU", _sectionHeaderStyle);
@@ -290,7 +317,7 @@ namespace Projet.Common
                 PlaySound(selectClip);
             }
 
-            GUILayout.Space(10f);
+            GUILayout.Space(8f);
 
             if (GUILayout.Button(
                 "◆ ─ ◆\n<b>MARELLE 3 PIONS</b>\n<size=11>Plateau 3×3 · Pose & déplace</size>",
@@ -302,7 +329,7 @@ namespace Projet.Common
             }
             GUILayout.EndHorizontal();
 
-            GUILayout.Space(16f);
+            GUILayout.Space(14f);
 
             // --- SECTION 2 : MODE DE JEU ---
             GUILayout.Label("MODE DE PARTIE", _sectionHeaderStyle);
@@ -318,7 +345,7 @@ namespace Projet.Common
                 PlaySound(selectClip);
             }
 
-            GUILayout.Space(10f);
+            GUILayout.Space(8f);
 
             if (GUILayout.Button(
                 "<b>DÉFI BOT (IA)</b>\n<size=11>Humain vs Future IA RL</size>",
@@ -333,7 +360,7 @@ namespace Projet.Common
             // --- OPTION QUI COMMENCE (EN MODE BOT) ---
             if (_selectedMode == GameMode.PlayerVsBot)
             {
-                GUILayout.Space(12f);
+                GUILayout.Space(10f);
                 GUILayout.Label("ORDRE DE JEU", _sectionHeaderStyle);
                 GUILayout.Space(4f);
 
@@ -347,7 +374,7 @@ namespace Projet.Common
                     PlaySound(selectClip);
                 }
 
-                GUILayout.Space(10f);
+                GUILayout.Space(8f);
 
                 if (GUILayout.Button(
                     "<b>Le Bot commence (J1)</b>",
@@ -367,7 +394,7 @@ namespace Projet.Common
                 ? "▶   JOUER À PUISSANCE 3 !"
                 : "▶   JOUER À LA MARELLE !";
 
-            if (GUILayout.Button(playLabel, _playBtnStyle, GUILayout.Height(52f)))
+            if (GUILayout.Button(playLabel, _playBtnStyle, GUILayout.Height(54f)))
             {
                 LaunchSelectedGame();
             }
@@ -375,13 +402,13 @@ namespace Projet.Common
             GUILayout.EndArea();
         }
 
-        private void DrawMarellePlaceholder()
+        private void DrawMarellePlaceholder(Rect safe)
         {
-            float width = Mathf.Min(420f, Screen.width - 30f);
-            float height = 250f;
+            float width = Mathf.Min(390f, safe.width - 20f);
+            float height = Mathf.Min(250f, safe.height - 20f);
             Rect panelRect = new Rect(
-                (Screen.width - width) * 0.5f,
-                (Screen.height - height) * 0.5f,
+                safe.x + (safe.width - width) * 0.5f,
+                safe.y + (safe.height - height) * 0.5f,
                 width,
                 height
             );
