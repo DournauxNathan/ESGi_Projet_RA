@@ -1,3 +1,4 @@
+using System.Collections;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using Vuforia;
@@ -30,6 +31,17 @@ namespace Projet.Common
 
         [Header("Affichage")]
         public bool showMenuOnStart = true;
+
+        [Header("Audio du menu (optionnels : synthétisés si laissés vides)")]
+        [Range(0f, 1f)]
+        public float uiVolume = 0.7f;
+        public AudioClip selectClip;
+        public AudioClip playClip;
+        public AudioClip backClip;
+
+        private AudioSource _uiAudioSource;
+        private bool _isLoadingScene = false;
+        private const int SampleRate = 44100;
 
         private bool _isMenuOpen = true;
         private bool _showMarellePlaceholder = false;
@@ -66,6 +78,8 @@ namespace Projet.Common
 
         private void Awake()
         {
+            SetupMenuAudio();
+
             if (puissance3Controller == null)
             {
                 puissance3Controller = FindFirstObjectByType<Puissance3ARController>(FindObjectsInactive.Include);
@@ -79,6 +93,38 @@ namespace Projet.Common
                     arCamera = vuforiaCam.gameObject;
                 }
             }
+        }
+
+        private void SetupMenuAudio()
+        {
+            _uiAudioSource = GetComponent<AudioSource>();
+            if (_uiAudioSource == null)
+            {
+                _uiAudioSource = gameObject.AddComponent<AudioSource>();
+            }
+
+            _uiAudioSource.playOnAwake = false;
+            _uiAudioSource.loop = false;
+            _uiAudioSource.spatialBlend = 0f;
+
+            if (selectClip == null) selectClip = GenerateMenuTone("Menu_Select", 680f, 880f, 0.055f, 0.35f);
+            if (playClip == null) playClip = GenerateMenuChime("Menu_Play", new[] { 587.33f, 880f }, 0.075f, 0.45f);
+            if (backClip == null) backClip = GenerateMenuTone("Menu_Back", 520f, 360f, 0.065f, 0.35f);
+        }
+
+        private void PlaySound(AudioClip clip)
+        {
+            if (_uiAudioSource != null && clip != null)
+            {
+                _uiAudioSource.PlayOneShot(clip, uiVolume);
+            }
+        }
+
+        private IEnumerator LoadSceneAfterSound(string sceneName)
+        {
+            _isLoadingScene = true;
+            yield return new WaitForSeconds(0.14f);
+            SceneManager.LoadScene(sceneName);
         }
 
         private void Start()
@@ -139,6 +185,11 @@ namespace Projet.Common
 
         private void LaunchSelectedGame()
         {
+            if (_isLoadingScene)
+                return;
+
+            PlaySound(playClip);
+
             GameSessionConfig.SelectedGame = _selectedGame;
             GameSessionConfig.SelectedMode = _selectedMode;
             GameSessionConfig.BotPlayerIndex = _selectedBotPlayer;
@@ -147,7 +198,7 @@ namespace Projet.Common
             {
                 if (!string.IsNullOrWhiteSpace(puissance3SceneName) && Application.CanStreamedLevelBeLoaded(puissance3SceneName))
                 {
-                    SceneManager.LoadScene(puissance3SceneName);
+                    StartCoroutine(LoadSceneAfterSound(puissance3SceneName));
                     return;
                 }
 
@@ -166,7 +217,7 @@ namespace Projet.Common
             {
                 if (!string.IsNullOrWhiteSpace(marelleSceneName) && Application.CanStreamedLevelBeLoaded(marelleSceneName))
                 {
-                    SceneManager.LoadScene(marelleSceneName);
+                    StartCoroutine(LoadSceneAfterSound(marelleSceneName));
                     return;
                 }
 
@@ -236,6 +287,7 @@ namespace Projet.Common
                 GUILayout.Height(78f)))
             {
                 _selectedGame = GameType.Puissance3;
+                PlaySound(selectClip);
             }
 
             GUILayout.Space(10f);
@@ -246,6 +298,7 @@ namespace Projet.Common
                 GUILayout.Height(78f)))
             {
                 _selectedGame = GameType.Marelle3Pions;
+                PlaySound(selectClip);
             }
             GUILayout.EndHorizontal();
 
@@ -262,6 +315,7 @@ namespace Projet.Common
                 GUILayout.Height(60f)))
             {
                 _selectedMode = GameMode.PlayerVsPlayer;
+                PlaySound(selectClip);
             }
 
             GUILayout.Space(10f);
@@ -272,6 +326,7 @@ namespace Projet.Common
                 GUILayout.Height(60f)))
             {
                 _selectedMode = GameMode.PlayerVsBot;
+                PlaySound(selectClip);
             }
             GUILayout.EndHorizontal();
 
@@ -289,6 +344,7 @@ namespace Projet.Common
                     GUILayout.Height(36f)))
                 {
                     _selectedBotPlayer = 2;
+                    PlaySound(selectClip);
                 }
 
                 GUILayout.Space(10f);
@@ -299,6 +355,7 @@ namespace Projet.Common
                     GUILayout.Height(36f)))
                 {
                     _selectedBotPlayer = 1;
+                    PlaySound(selectClip);
                 }
                 GUILayout.EndHorizontal();
             }
@@ -347,6 +404,7 @@ namespace Projet.Common
 
             if (GUILayout.Button("◀  RETOUR AU MENU", _secondaryBtnStyle, GUILayout.Height(42f)))
             {
+                PlaySound(backClip);
                 OpenMenu();
             }
 
@@ -528,6 +586,50 @@ namespace Projet.Common
                 Destroy(tex);
                 tex = null;
             }
+        }
+
+        private AudioClip GenerateMenuTone(string clipName, float startFreq, float endFreq, float duration, float amplitude)
+        {
+            int samples = Mathf.Max(1, Mathf.RoundToInt(SampleRate * duration));
+            float[] data = new float[samples];
+            float phase = 0f;
+
+            for (int i = 0; i < samples; i++)
+            {
+                float t = (float)i / samples;
+                float freq = Mathf.Lerp(startFreq, endFreq, t);
+                float env = Mathf.Sin(t * Mathf.PI);
+                phase += 2f * Mathf.PI * freq / SampleRate;
+                data[i] = Mathf.Sin(phase) * amplitude * env;
+            }
+
+            AudioClip clip = AudioClip.Create(clipName, samples, 1, SampleRate, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private AudioClip GenerateMenuChime(string clipName, float[] notes, float noteDuration, float amplitude)
+        {
+            int noteSamples = Mathf.Max(1, Mathf.RoundToInt(SampleRate * noteDuration));
+            int totalSamples = noteSamples * notes.Length;
+            float[] data = new float[totalSamples];
+
+            for (int n = 0; n < notes.Length; n++)
+            {
+                float freq = notes[n];
+                float phase = 0f;
+                for (int i = 0; i < noteSamples; i++)
+                {
+                    float t = (float)i / noteSamples;
+                    float env = Mathf.Pow(1f - t, 1.3f) * Mathf.Clamp01(t * 25f);
+                    phase += 2f * Mathf.PI * freq / SampleRate;
+                    data[n * noteSamples + i] = Mathf.Sin(phase) * amplitude * env;
+                }
+            }
+
+            AudioClip clip = AudioClip.Create(clipName, totalSamples, 1, SampleRate, false);
+            clip.SetData(data, 0);
+            return clip;
         }
     }
 }
