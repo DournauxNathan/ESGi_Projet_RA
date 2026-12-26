@@ -152,6 +152,16 @@ namespace Projet.Puissance3
             return new Vector3(x, y, 0f);
         }
 
+        public Vector3 GetCellWorldPosition(int col, int row)
+        {
+            return transform.TransformPoint(GetCellLocalPosition(col, row));
+        }
+
+        public Vector3 GetDropStartWorldPosition(int col)
+        {
+            return transform.TransformPoint(GetDropStartLocalPosition(col));
+        }
+
         public void ShowPreview(int col, int player)
         {
             if (_previewToken == null || col < 0 || col >= Puissance3Game.Columns)
@@ -176,7 +186,7 @@ namespace Projet.Puissance3
             }
         }
 
-        public void SpawnToken(int col, int row, int player)
+        public void SpawnToken(int col, int row, int player, System.Action onLanded = null)
         {
             GameObject token = CreateTokenPrimitive($"Token_P{player}_C{col}_R{row}", player);
             token.transform.SetParent(_tokensRoot, false);
@@ -186,10 +196,10 @@ namespace Projet.Puissance3
             token.transform.localPosition = startPos;
 
             _spawnedTokens.Add(token);
-            StartCoroutine(AnimateTokenDrop(token.transform, startPos, targetPos));
+            StartCoroutine(AnimateTokenDrop(token.transform, startPos, targetPos, onLanded));
         }
 
-        private IEnumerator AnimateTokenDrop(Transform tokenTransform, Vector3 startPos, Vector3 targetPos)
+        private IEnumerator AnimateTokenDrop(Transform tokenTransform, Vector3 startPos, Vector3 targetPos, System.Action onLanded)
         {
             float distance = Vector3.Distance(startPos, targetPos);
             float duration = Mathf.Max(0.08f, distance / Mathf.Max(0.05f, dropSpeed));
@@ -208,6 +218,7 @@ namespace Projet.Puissance3
             if (tokenTransform != null)
             {
                 tokenTransform.localPosition = targetPos;
+                onLanded?.Invoke();
             }
         }
 

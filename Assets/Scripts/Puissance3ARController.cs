@@ -6,10 +6,11 @@ using Projet.Common;
 namespace Projet.Puissance3
 {
     /// <summary>
-    /// Orchestre le prototype AR Puissance 3 :
+    /// Orchestre le jeu AR Puissance 3 :
     /// - Détecte la colonne survolée par la boîte Vuforia (MarsBox) au-dessus du plateau (Astronaut)
-    /// - Déclenche le "versement" d'un jeton lorsque la boîte est inclinée au-delà d'un angle seuil
-    /// - Affiche une interface OnGUI légère pour le diagnostic webcam et le test manuel des colonnes
+    /// - Déclenche le "versement" d'un jeton lorsque la boîte est inclinée (inclinaison relative)
+    /// - Pilote la sonification spatialisée (SteamAudio via Puissance3AudioManager)
+    /// - Affiche le OnGUI de debug en Éditeur, et un HUD stylisé façon jeu mobile sur le Build
     /// </summary>
     public class Puissance3ARController : MonoBehaviour
     {
@@ -19,6 +20,9 @@ namespace Projet.Puissance3
 
         [Tooltip("Transform de la boîte Vuforia (MultiTarget MarsBox) ou d'un enfant 'PourPoint'")]
         public Transform marsBoxTransform;
+
+        [Tooltip("Gestionnaire audio spatialisé (auto-créé sur cet objet si laissé vide)")]
+        public Puissance3AudioManager audioManager;
 
         [Header("Suivi Vuforia (auto-détecté si laissé vide)")]
         public ObserverBehaviour boardObserver;
@@ -51,11 +55,13 @@ namespace Projet.Puissance3
         [Tooltip("Délai de réflexion simulé du bot (en secondes) avant de lâcher son jeton")]
         public float botThinkDelay = 0.7f;
 
-        [Tooltip("Optionnel : nom de la scène du menu principal si vous utilisez plusieurs scènes")]
-        public string mainMenuSceneName = "";
+        [Tooltip("Nom de la scène du menu principal (ex. MainMenu)")]
+        public string mainMenuSceneName = "MainMenu";
 
         [Header("Affichage")]
         public bool showDebugGUI = true;
+        [Tooltip("Cocher dans l'Éditeur pour prévisualiser l'interface mobile du Build")]
+        public bool previewBuildUIInEditor = false;
 
         private readonly Puissance3Game _game = new Puissance3Game();
         private IPuissance3Bot _bot = new RandomPuissance3Bot();
@@ -70,13 +76,53 @@ namespace Projet.Puissance3
         private float _resetCooldownTimer = 0f;
         private float _botTimer = 0f;
         private int _hoveredColumn = -1;
+        private int _lastHoveredColumn = -1;
         private float _currentTiltAngle = 0f;
         private bool _isBoardTracked = false;
         private bool _isBoxTracked = false;
 
+        // Ressources de style pour le HUD mobile du Build
+        private bool _hudStylesInitialized = false;
+        private Texture2D _hudPanelTex;
+        private Texture2D _bannerRedTex;
+        private Texture2D _bannerGoldTex;
+        private Texture2D _bannerBotTex;
+        private Texture2D _bannerWinTex;
+        private Texture2D _btnGreenTex;
+        private Texture2D _btnGreenHoverTex;
+        private Texture2D _btnSlateTex;
+        private Texture2D _btnSlateHoverTex;
+        private Texture2D _barBgTex;
+        private Texture2D _barFillTex;
+
+        private GUIStyle _hudPanelStyle;
+        private GUIStyle _bannerRedStyle;
+        private GUIStyle _bannerGoldStyle;
+        private GUIStyle _bannerBotStyle;
+        private GUIStyle _bannerWinStyle;
+        private GUIStyle _hudTitleStyle;
+        private GUIStyle _hudTitleShadowStyle;
+        private GUIStyle _hudSubtitleStyle;
+        private GUIStyle _hudStatusStyle;
+        private GUIStyle _btnGreenStyle;
+        private GUIStyle _btnSlateStyle;
+
         private void Start()
         {
             _mainMenu = FindFirstObjectByType<MainMenuUI>();
+
+            if (audioManager == null)
+            {
+                audioManager = GetComponent<Puissance3AudioManager>();
+                if (audioManager == null)
+                {
+                    audioManager = FindFirstObjectByType<Puissance3AudioManager>();
+                }
+                if (audioManager == null)
+                {
+                    audioManager = gameObject.AddComponent<Puissance3AudioManager>();
+                }
+            }
 
             if (boardObserver == null && boardView != null)
             {
@@ -87,6 +133,21 @@ namespace Projet.Puissance3
             {
                 marsBoxObserver = marsBoxTransform.GetComponentInParent<ObserverBehaviour>();
             }
+        }
+
+        private void OnDestroy()
+        {
+            DestroyTex(ref _hudPanelTex);
+            DestroyTex(ref _bannerRedTex);
+            DestroyTex(ref _bannerGoldTex);
+            DestroyTex(ref _bannerBotTex);
+            DestroyTex(ref _bannerWinTex);
+            DestroyTex(ref _btnGreenTex);
+            DestroyTex(ref _btnGreenHoverTex);
+            DestroyTex(ref _btnSlateTex);
+            DestroyTex(ref _btnSlateHoverTex);
+            DestroyTex(ref _barBgTex);
+            DestroyTex(ref _barFillTex);
         }
 
         public void SetGameActive(bool active)
@@ -119,6 +180,7 @@ namespace Projet.Puissance3
                 _resetCooldownTimer -= Time.deltaTime;
                 boardView.HidePreview();
                 _hoveredColumn = -1;
+                _lastHoveredColumn = -1;
                 _pourTimer = 0f;
                 return;
             }
@@ -127,6 +189,7 @@ namespace Projet.Puissance3
             {
                 boardView.HidePreview();
                 _hoveredColumn = -1;
+                _lastHoveredColumn = -1;
                 _botTimer = 0f;
                 return;
             }
@@ -136,6 +199,7 @@ namespace Projet.Puissance3
             {
                 boardView.HidePreview();
                 _hoveredColumn = -1;
+                _lastHoveredColumn = -1;
                 _pourTimer = 0f;
 
                 _botTimer += Time.deltaTime;
@@ -157,6 +221,7 @@ namespace Projet.Puissance3
             {
                 boardView.HidePreview();
                 _hoveredColumn = -1;
+                _lastHoveredColumn = -1;
                 _pourTimer = 0f;
                 _currentTiltAngle = 0f;
 
@@ -178,11 +243,13 @@ namespace Projet.Puissance3
                 out _
             );
 
-            bool validColumn = _hoveredColumn >= 0 && _game.CanPlayColumn(_hoveredColumn);
+            bool inColumnZone = _hoveredColumn >= 0;
+            bool validColumn = inColumnZone && _game.CanPlayColumn(_hoveredColumn);
 
-            if (!validColumn)
+            if (!inColumnZone)
             {
                 boardView.HidePreview();
+                _lastHoveredColumn = -1;
                 _pourTimer = 0f;
                 _currentTiltAngle = 0f;
 
@@ -198,7 +265,25 @@ namespace Projet.Puissance3
             }
 
             _leaveBoardTimer = 0f;
-            boardView.ShowPreview(_hoveredColumn, _game.CurrentPlayer);
+
+            // Son discret spatialisé lorsqu'on change de colonne survolée
+            if (_hoveredColumn != _lastHoveredColumn)
+            {
+                _lastHoveredColumn = _hoveredColumn;
+                if (validColumn && audioManager != null)
+                {
+                    audioManager.PlayColumnHover(boardView.GetDropStartWorldPosition(_hoveredColumn));
+                }
+            }
+
+            if (validColumn)
+            {
+                boardView.ShowPreview(_hoveredColumn, _game.CurrentPlayer);
+            }
+            else
+            {
+                boardView.HidePreview();
+            }
 
             // 2. Orientation de la boîte dans le repère du plateau
             Quaternion currentLocalRot = Quaternion.Inverse(boardView.transform.rotation) * marsBoxTransform.rotation;
@@ -227,7 +312,15 @@ namespace Projet.Puissance3
                 _pourTimer += Time.deltaTime;
                 if (_pourTimer >= pourHoldDuration)
                 {
-                    TryPlayColumn(_hoveredColumn);
+                    if (validColumn)
+                    {
+                        TryPlayColumn(_hoveredColumn);
+                    }
+                    else if (audioManager != null)
+                    {
+                        audioManager.PlayColumnFullError(boardView.GetDropStartWorldPosition(_hoveredColumn));
+                    }
+
                     _canPour = false;
                     _pourTimer = 0f;
                 }
@@ -246,8 +339,43 @@ namespace Projet.Puissance3
             int playerWhoPlayed = _game.CurrentPlayer;
             if (_game.PlayColumn(col, out int landedRow))
             {
-                boardView.SpawnToken(col, landedRow, playerWhoPlayed);
+                Vector3 dropPos = boardView.GetDropStartWorldPosition(col);
+                Vector3 landPos = boardView.GetCellWorldPosition(col, landedRow);
+
+                if (audioManager != null)
+                {
+                    audioManager.PlayTokenDrop(dropPos);
+                }
+
+                int winnerAfterMove = _game.Winner;
+                bool isDrawAfterMove = _game.IsDraw;
+
+                boardView.SpawnToken(col, landedRow, playerWhoPlayed, () =>
+                {
+                    if (audioManager == null) return;
+
+                    audioManager.PlayTokenLand(landPos);
+
+                    if (winnerAfterMove != 0)
+                    {
+                        audioManager.PlayVictory(boardView.transform.position);
+                    }
+                    else if (isDrawAfterMove)
+                    {
+                        audioManager.PlayDraw(boardView.transform.position);
+                    }
+                    else
+                    {
+                        audioManager.PlayTurnChange(landPos);
+                    }
+                });
+
                 return true;
+            }
+
+            if (col >= 0 && col < Puissance3Game.Columns && audioManager != null)
+            {
+                audioManager.PlayColumnFullError(boardView.GetDropStartWorldPosition(col));
             }
 
             return false;
@@ -264,6 +392,7 @@ namespace Projet.Puissance3
             _resetCooldownTimer = resetCooldown;
             _botTimer = 0f;
             _hoveredColumn = -1;
+            _lastHoveredColumn = -1;
             _currentTiltAngle = 0f;
 
             if (boardView != null)
@@ -303,14 +432,34 @@ namespace Projet.Puissance3
 
         private void OnGUI()
         {
-            if (!_isGameActive || !showDebugGUI)
+            if (!_isGameActive)
                 return;
 
-            GUILayout.BeginArea(new Rect(15f, 15f, 300f, 345f), "Puissance 3 (4×4) — AR", GUI.skin.window);
+#if UNITY_EDITOR
+            if (previewBuildUIInEditor)
+            {
+                DrawBuildMobileHUD();
+                return;
+            }
+
+            if (showDebugGUI)
+            {
+                DrawEditorDebugGUI();
+            }
+#else
+            DrawBuildMobileHUD();
+#endif
+        }
+
+        // =====================================================================
+        // 1. INTERFACE EDITOR ONLY (OnGUI classique de diagnostic)
+        // =====================================================================
+        private void DrawEditorDebugGUI()
+        {
+            GUILayout.BeginArea(new Rect(15f, 15f, 300f, 365f), "Puissance 3 (4×4) — Debug Éditeur", GUI.skin.window);
 
             GUILayout.Label($"Mode : {GameSessionConfig.GetModeLabel()}");
 
-            // État de la partie
             if (_game.Winner != 0)
             {
                 GUILayout.Label($"VICTOIRE : {GetPlayerName(_game.Winner)} !");
@@ -330,11 +479,11 @@ namespace Projet.Puissance3
 
             GUILayout.Space(6);
 
-            // Diagnostic Vuforia & Boîte
             GUILayout.Label($"Plateau (Astronaut) : {(_isBoardTracked ? "Détecté" : "Non détecté")}");
             GUILayout.Label($"Boîte (MarsBox) : {(_isBoxTracked ? "Détectée" : "Non détectée")}");
             GUILayout.Label($"Colonne visée : {(_hoveredColumn >= 0 ? $"Colonne {_hoveredColumn + 1}" : "Aucune")}");
             GUILayout.Label($"Inclinaison relative : {_currentTiltAngle:F0}° (seuil : {tiltAngleToPour:F0}°)");
+
             if (_canPour)
             {
                 if (_pourTimer > 0f)
@@ -352,9 +501,8 @@ namespace Projet.Puissance3
                 GUILayout.Label($"État : Revenez au neutre (< {tiltAngleToReset:F0}°) ou éloignez");
             }
 
-            GUILayout.Space(8);
+            GUILayout.Space(6);
 
-            // Boutons de secours pour tester sans la boîte
             bool humanCanPlay = !_game.IsGameOver && !GameSessionConfig.IsBotTurn(_game.CurrentPlayer);
             GUILayout.Label("Test rapide (sans boîte) :");
             GUILayout.BeginHorizontal();
@@ -369,23 +517,363 @@ namespace Projet.Puissance3
             GUI.enabled = true;
             GUILayout.EndHorizontal();
 
-            GUILayout.Space(8);
+            GUILayout.Space(6);
 
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("Rejouer"))
             {
+                audioManager?.PlayUIClick();
                 ResetGame();
+            }
+            if (audioManager != null)
+            {
+                if (GUILayout.Button(audioManager.isMuted ? "Son : OFF" : "Son : ON"))
+                {
+                    audioManager.ToggleMute();
+                    audioManager.PlayUIClick();
+                }
             }
             if (_mainMenu != null || !string.IsNullOrWhiteSpace(mainMenuSceneName))
             {
-                if (GUILayout.Button("Menu Principal"))
+                if (GUILayout.Button("Menu"))
                 {
+                    audioManager?.PlayUIClick();
                     ReturnToMainMenu();
                 }
             }
             GUILayout.EndHorizontal();
 
             GUILayout.EndArea();
+        }
+
+        // =====================================================================
+        // 2. INTERFACE BUILD (HUD stylisé façon jeu mobile, assorti au MainMenu)
+        // =====================================================================
+        private void DrawBuildMobileHUD()
+        {
+            EnsureBuildHUDStyles();
+
+            // --- A. BANDEAU SUPÉRIEUR (État du tour + suivi AR) ---
+            float topWidth = Mathf.Min(420f, Screen.width - 24f);
+            float topHeight = _pourTimer > 0f ? 106f : 86f;
+            Rect topRect = new Rect((Screen.width - topWidth) * 0.5f, 14f, topWidth, topHeight);
+
+            GUIStyle bannerStyle = _bannerRedStyle;
+            string turnText;
+
+            if (_game.Winner != 0)
+            {
+                bannerStyle = _bannerWinStyle;
+                turnText = $"★  VICTOIRE : {GetPlayerName(_game.Winner).ToUpper()} !  ★";
+            }
+            else if (_game.IsDraw)
+            {
+                bannerStyle = _hudPanelStyle;
+                turnText = "★  MATCH NUL !  ★";
+            }
+            else if (GameSessionConfig.IsBotTurn(_game.CurrentPlayer))
+            {
+                bannerStyle = _bannerBotStyle;
+                turnText = $"◆  {GetPlayerName(_game.CurrentPlayer).ToUpper()} RÉFLÉCHIT...  ◆";
+            }
+            else
+            {
+                bannerStyle = _game.CurrentPlayer == 1 ? _bannerRedStyle : _bannerGoldStyle;
+                turnText = $"●  TOUR DU {GetPlayerName(_game.CurrentPlayer).ToUpper()}  ●";
+            }
+
+            GUI.Box(topRect, GUIContent.none, bannerStyle);
+
+            Rect topInner = new Rect(topRect.x + 14f, topRect.y + 8f, topRect.width - 28f, topRect.height - 16f);
+            GUILayout.BeginArea(topInner);
+
+            GUILayout.Label($"PUISSANCE 3  ·  {GameSessionConfig.GetModeLabel().ToUpper()}", _hudSubtitleStyle);
+            GUILayout.Label(turnText, _hudStatusStyle);
+
+            string arHint = GetBuildARHint();
+            GUILayout.Label(arHint, _hudSubtitleStyle);
+
+            // Barre de progression animée lorsqu'on penche la boîte pour verser
+            if (_pourTimer > 0f && !_game.IsGameOver)
+            {
+                GUILayout.Space(4f);
+                float progress = Mathf.Clamp01(_pourTimer / Mathf.Max(0.01f, pourHoldDuration));
+                Rect barRect = GUILayoutUtility.GetRect(topInner.width, 12f);
+                GUI.DrawTexture(barRect, _barBgTex, ScaleMode.StretchToFill);
+                GUI.DrawTexture(new Rect(barRect.x + 2f, barRect.y + 2f, (barRect.width - 4f) * progress, barRect.height - 4f), _barFillTex, ScaleMode.StretchToFill);
+            }
+
+            GUILayout.EndArea();
+
+            // --- B. POPUP CENTRALE DE FIN DE PARTIE (Victoire / Match nul) ---
+            if (_game.IsGameOver)
+            {
+                DrawBuildGameOverPopup();
+            }
+
+            // --- C. BARRE INFÉRIEURE (Actions rapides : Rejouer / Son / Menu) ---
+            float bottomWidth = Mathf.Min(380f, Screen.width - 24f);
+            float bottomHeight = 52f;
+            Rect bottomRect = new Rect(
+                (Screen.width - bottomWidth) * 0.5f,
+                Screen.height - bottomHeight - 16f,
+                bottomWidth,
+                bottomHeight
+            );
+
+            GUILayout.BeginArea(bottomRect);
+            GUILayout.BeginHorizontal();
+
+            if (GUILayout.Button("↺  REJOUER", _btnGreenStyle, GUILayout.Height(44f)))
+            {
+                audioManager?.PlayUIClick();
+                ResetGame();
+            }
+
+            GUILayout.Space(8f);
+
+            if (audioManager != null)
+            {
+                string soundLabel = audioManager.isMuted ? "🔇  MUET" : "🔊  SON";
+                if (GUILayout.Button(soundLabel, _btnSlateStyle, GUILayout.Height(44f), GUILayout.Width(105f)))
+                {
+                    audioManager.ToggleMute();
+                    audioManager.PlayUIClick();
+                }
+
+                GUILayout.Space(8f);
+            }
+
+            if (_mainMenu != null || !string.IsNullOrWhiteSpace(mainMenuSceneName))
+            {
+                if (GUILayout.Button("◀  MENU", _btnSlateStyle, GUILayout.Height(44f), GUILayout.Width(105f)))
+                {
+                    audioManager?.PlayUIClick();
+                    ReturnToMainMenu();
+                }
+            }
+
+            GUILayout.EndHorizontal();
+            GUILayout.EndArea();
+        }
+
+        private string GetBuildARHint()
+        {
+            if (_game.IsGameOver)
+                return "Partie terminée — Appuyez sur Rejouer pour une revanche !";
+
+            if (GameSessionConfig.IsBotTurn(_game.CurrentPlayer))
+                return "Le Bot choisit sa colonne...";
+
+            if (requireVuforiaTracking && !_isBoardTracked)
+                return "Pointez la caméra sur la carte Astronaut";
+
+            if (requireVuforiaTracking && !_isBoxTracked)
+                return "Plateau prêt ✓ · Approchez la boîte MarsBox";
+
+            if (_hoveredColumn < 0)
+                return "Survolez une colonne avec la boîte";
+
+            if (!_game.CanPlayColumn(_hoveredColumn))
+                return $"Colonne {_hoveredColumn + 1} pleine ! Choisissez-en une autre";
+
+            if (!_canPour)
+                return "Redressez ou éloignez la boîte pour le prochain coup";
+
+            if (_pourTimer > 0f)
+                return $"Colonne {_hoveredColumn + 1} · Versement en cours...";
+
+            return $"Colonne {_hoveredColumn + 1} visée · Inclinez la boîte pour verser !";
+        }
+
+        private void DrawBuildGameOverPopup()
+        {
+            float w = Mathf.Min(390f, Screen.width - 36f);
+            float h = 205f;
+            Rect cardRect = new Rect((Screen.width - w) * 0.5f, (Screen.height - h) * 0.5f, w, h);
+
+            GUI.Box(cardRect, GUIContent.none, _hudPanelStyle);
+
+            Rect inner = new Rect(cardRect.x + 20f, cardRect.y + 18f, cardRect.width - 40f, cardRect.height - 36f);
+            GUILayout.BeginArea(inner);
+
+            string bigTitle = _game.Winner != 0 ? "★  VICTOIRE !  ★" : "MATCH NUL !";
+            Rect titleRect = GUILayoutUtility.GetRect(inner.width, 38f);
+            GUI.Label(new Rect(titleRect.x, titleRect.y + 2f, titleRect.width, titleRect.height), bigTitle, _hudTitleShadowStyle);
+            GUI.Label(titleRect, bigTitle, _hudTitleStyle);
+
+            string subMsg = _game.Winner != 0
+                ? $"{GetPlayerName(_game.Winner)} remporte la manche en 3 alignés !"
+                : "Les 16 cases sont remplies sans vainqueur.";
+            GUILayout.Label(subMsg, _hudSubtitleStyle);
+
+            GUILayout.FlexibleSpace();
+
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("▶  REJOUER !", _btnGreenStyle, GUILayout.Height(46f)))
+            {
+                audioManager?.PlayUIClick();
+                ResetGame();
+            }
+
+            if (_mainMenu != null || !string.IsNullOrWhiteSpace(mainMenuSceneName))
+            {
+                GUILayout.Space(10f);
+                if (GUILayout.Button("◀  MENU", _btnSlateStyle, GUILayout.Height(46f), GUILayout.Width(120f)))
+                {
+                    audioManager?.PlayUIClick();
+                    ReturnToMainMenu();
+                }
+            }
+            GUILayout.EndHorizontal();
+
+            GUILayout.EndArea();
+        }
+
+        private void EnsureBuildHUDStyles()
+        {
+            if (_hudStylesInitialized)
+                return;
+
+            _hudPanelTex = CreateCardTexture(
+                new Color(0.11f, 0.14f, 0.26f, 0.94f),
+                new Color(0.32f, 0.42f, 0.70f, 1f),
+                new Color(0.06f, 0.08f, 0.16f, 1f)
+            );
+            _bannerRedTex = CreateCardTexture(
+                new Color(0.76f, 0.16f, 0.20f, 0.92f),
+                new Color(1f, 0.56f, 0.58f, 1f),
+                new Color(0.48f, 0.08f, 0.11f, 1f)
+            );
+            _bannerGoldTex = CreateCardTexture(
+                new Color(0.84f, 0.58f, 0.08f, 0.94f),
+                new Color(1f, 0.90f, 0.48f, 1f),
+                new Color(0.56f, 0.36f, 0.03f, 1f)
+            );
+            _bannerBotTex = CreateCardTexture(
+                new Color(0.48f, 0.22f, 0.78f, 0.94f),
+                new Color(0.82f, 0.64f, 1f, 1f),
+                new Color(0.28f, 0.10f, 0.50f, 1f)
+            );
+            _bannerWinTex = CreateCardTexture(
+                new Color(0.16f, 0.68f, 0.34f, 0.95f),
+                new Color(0.62f, 1f, 0.72f, 1f),
+                new Color(0.08f, 0.42f, 0.18f, 1f)
+            );
+            _btnGreenTex = CreateCardTexture(
+                new Color(0.18f, 0.78f, 0.36f, 1f),
+                new Color(0.62f, 1f, 0.72f, 1f),
+                new Color(0.08f, 0.50f, 0.20f, 1f)
+            );
+            _btnGreenHoverTex = CreateCardTexture(
+                new Color(0.24f, 0.86f, 0.42f, 1f),
+                new Color(0.75f, 1f, 0.82f, 1f),
+                new Color(0.10f, 0.58f, 0.24f, 1f)
+            );
+            _btnSlateTex = CreateCardTexture(
+                new Color(0.18f, 0.22f, 0.36f, 0.95f),
+                new Color(0.42f, 0.50f, 0.72f, 1f),
+                new Color(0.10f, 0.13f, 0.22f, 1f)
+            );
+            _btnSlateHoverTex = CreateCardTexture(
+                new Color(0.26f, 0.32f, 0.50f, 0.98f),
+                new Color(0.56f, 0.66f, 0.88f, 1f),
+                new Color(0.14f, 0.18f, 0.30f, 1f)
+            );
+            _barBgTex = CreateSolidTexture(new Color(0.05f, 0.06f, 0.12f, 0.85f));
+            _barFillTex = CreateSolidTexture(new Color(1f, 0.88f, 0.28f, 1f));
+
+            _hudPanelStyle = new GUIStyle { normal = { background = _hudPanelTex }, border = new RectOffset(4, 4, 4, 6) };
+            _bannerRedStyle = new GUIStyle { normal = { background = _bannerRedTex }, border = new RectOffset(4, 4, 4, 6) };
+            _bannerGoldStyle = new GUIStyle { normal = { background = _bannerGoldTex }, border = new RectOffset(4, 4, 4, 6) };
+            _bannerBotStyle = new GUIStyle { normal = { background = _bannerBotTex }, border = new RectOffset(4, 4, 4, 6) };
+            _bannerWinStyle = new GUIStyle { normal = { background = _bannerWinTex }, border = new RectOffset(4, 4, 4, 6) };
+
+            _hudTitleStyle = CreateStaticLabelStyle(new Color(1f, 0.88f, 0.28f, 1f), 24, FontStyle.Bold);
+            _hudTitleShadowStyle = CreateStaticLabelStyle(new Color(0.03f, 0.04f, 0.10f, 0.9f), 24, FontStyle.Bold);
+            _hudStatusStyle = CreateStaticLabelStyle(Color.white, 15, FontStyle.Bold);
+            _hudSubtitleStyle = CreateStaticLabelStyle(new Color(0.92f, 0.95f, 1f, 0.95f), 11, FontStyle.Bold);
+            _hudSubtitleStyle.wordWrap = true;
+
+            _btnGreenStyle = CreateButtonStyle(_btnGreenTex, _btnGreenHoverTex, Color.white, 14);
+            _btnSlateStyle = CreateButtonStyle(_btnSlateTex, _btnSlateHoverTex, Color.white, 13);
+
+            _hudStylesInitialized = true;
+        }
+
+        private GUIStyle CreateStaticLabelStyle(Color textColor, int fontSize, FontStyle fontStyle)
+        {
+            return new GUIStyle
+            {
+                alignment = TextAnchor.MiddleCenter,
+                fontSize = fontSize,
+                fontStyle = fontStyle,
+                normal = { textColor = textColor },
+                hover = { textColor = textColor },
+                active = { textColor = textColor },
+                focused = { textColor = textColor }
+            };
+        }
+
+        private GUIStyle CreateButtonStyle(Texture2D normalTex, Texture2D hoverTex, Color textColor, int fontSize)
+        {
+            return new GUIStyle(GUI.skin.button)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                fontSize = fontSize,
+                fontStyle = FontStyle.Bold,
+                border = new RectOffset(4, 4, 4, 6),
+                padding = new RectOffset(8, 8, 4, 6),
+                normal = { background = normalTex, textColor = textColor },
+                hover = { background = hoverTex, textColor = Color.white },
+                active = { background = normalTex, textColor = Color.white }
+            };
+        }
+
+        private Texture2D CreateSolidTexture(Color color)
+        {
+            Texture2D tex = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+            tex.SetPixel(0, 0, color);
+            tex.Apply();
+            return tex;
+        }
+
+        private Texture2D CreateCardTexture(Color fill, Color border, Color bottomLip)
+        {
+            const int size = 16;
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Point
+            };
+
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    Color c = fill;
+                    if (y < 3)
+                        c = bottomLip;
+                    else if (x == 0 || x == size - 1 || y == size - 1)
+                        c = border;
+                    else if (y == size - 2)
+                        c = Color.Lerp(fill, Color.white, 0.18f);
+
+                    tex.SetPixel(x, y, c);
+                }
+            }
+
+            tex.Apply();
+            return tex;
+        }
+
+        private void DestroyTex(ref Texture2D tex)
+        {
+            if (tex != null)
+            {
+                Destroy(tex);
+                tex = null;
+            }
         }
     }
 }
