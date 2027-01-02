@@ -1,3 +1,6 @@
+using System;
+using System.Numerics;
+
 namespace Projet.Puissance3
 {
     /// <summary>
@@ -117,6 +120,45 @@ namespace Projet.Puissance3
             }
 
             return count;
+        }
+
+        public void FillTwoChannelState(int player, float[] state)
+        {
+            if (player != 1 && player != 2) return;
+            Array.Clear(state, 0, state.Length);
+            
+            int count = 0;
+
+            foreach (int cell in _grid)
+            {
+                // if the cell is occupied by the current player, set the corresponding coordinate of the 1st channel to one
+                if (cell == player)
+                    state[count] = 1f;
+                // if the cell is occupied by the adversary, set the coordinate of the 2nd channel to one
+                // The second channel is set with a padding of the size of the grid
+                else if (cell != 0)
+                    state[count + Columns * Rows] = 1f;
+                count++;
+            }
+        }
+        
+        public void FillOneChannelState(int player, float[] state)
+        {
+            if (player != 1 && player != 2) return;
+            Array.Clear(state, 0, state.Length);
+                
+            int count = 0;
+
+            foreach (int cell in _grid)
+            {
+                // if the cell is occupied by the current player, set to 1
+                if (cell == player)
+                    state[count] = 1;
+                // if the cell is occupied by the adversary, set to -1
+                else if (cell != 0)
+                    state[count] = -1;
+                count++;
+            }
         }
     }
 }
